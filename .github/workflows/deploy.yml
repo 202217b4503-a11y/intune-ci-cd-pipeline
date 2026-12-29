@@ -1,0 +1,67 @@
+name: Intune App Packaging Pipeline
+
+on:
+  repository_dispatch:
+    types: [deploy_app]
+
+jobs:
+  package-and-deploy:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Decode Installer and CSV
+        shell: pwsh
+        run: |
+          $payload = @'
+          ${{ toJson(github.event.client_payload) }}
+          '@ | ConvertFrom-Json
+
+          [IO.File]::WriteAllBytes("build\source\$($payload.installer_filename)", [Convert]::FromBase64String($payload.installer_b64))
+          [IO.File]::WriteAllBytes("build\$($payload.csv_filename)", [Convert]::FromBase64String($payload.csv_b64))
+
+      - name: Download IntuneWinAppUtil
+        shell: pwsh
+        run: |
+          $url = "https://github.com/microsoft/Microsoft-Win32-Content-Prep-Tool/archive/refs/heads/master.zip"
+          Invoke-WebRequest -Uri $url -OutFile "build\iwapt.zip"
+          Expand-Archive -Path "build\iwapt.zip" -DestinationPath "build\iwapt" -Force
+          $exe = Get-ChildItem -Path "build\iwapt" -Recurse -Filter "IntuneWinAppUtil.exe" | Select-Object -First 1
+          Copy-Item $exe.FullName "build\IntuneWinAppUtil.exe" -Force
+
+      - name: Package with PSADT Wrapper
+        shell: pwsh
+        run: |
+          $payload = @'
+          ${{ toJson(github.event.client_payload) }}
+          '@ | ConvertFrom-Json
+
+          .\scripts\package.ps1 `
+            -AppName $payload.app_name `
+            -AppVersion $payload.app_version `
+            -Publisher $payload.publisher `
+            -InstallCmd $payload.install_cmd `
+            -InstallerType $payload.installer_type `
+            -InstallerName $payload.installer_filename `
+            -DetectionMethod $payload.detection_method `
+            -DetectionPath $payload.detection_path `
+            -DetectionValue $payload.detection_value `
+            -CustomizationsJson ($payload.customizations | ConvertTo-Json -Compress)
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: intunewin-package
+          path: build\output\*.intunewin
+
+      - name: CSV Targeting and Mock Graph Assignment
+        shell: pwsh
+        run: |
+          $payload = @'
+          ${{ toJson(github.event.client_payload) }}
+          '@ | ConvertFrom-Json
+          $csv = Import-Csv "build\$($payload.csv_filename)"
+          Write-Host "Creating Entra ID group for devices:"
+          $csv | ForEach-Object { Write-Host "  - $($_.DeviceName)" }
+          Write-Host "Assigning app '$($payload.app_name)' to group."
