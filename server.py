@@ -35,11 +35,6 @@ async def exe_to_msi(
     publisher: str = Form("HCL Technologies"),
     silent_cmd: str = Form("/S")
 ):
-    """
-    Wraps an EXE into an MSI using WiX Toolset (candle.exe + light.exe).
-    Returns generated MSI path for download.
-    If WiX isn't installed on the local machine, returns a JSON response explaining how it runs on the runner.
-    """
     try:
         exe_path = os.path.join(UPLOAD_DIR, exe_file.filename)
         with open(exe_path, "wb") as f:
@@ -47,8 +42,7 @@ async def exe_to_msi(
 
         msi_name = f"{app_name.replace(' ', '_')}_{version}.msi"
         msi_path = os.path.join(UPLOAD_DIR, msi_name)
-        
-        # Check if WiX is installed locally
+
         wix_candle = subprocess.run(["where", "candle.exe"], capture_output=True, text=True)
         if wix_candle.returncode != 0:
             return {
@@ -57,7 +51,6 @@ async def exe_to_msi(
                 "msi_name": msi_name
             }
 
-        # Generate WiX source file
         wxs_content = f"""<?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="{app_name}" Language="1033" Version="{version}" Manufacturer="{publisher}" UpgradeCode="12345678-1234-1234-1234-123456789012">
@@ -132,23 +125,27 @@ async def deploy_app(
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28"
     }
+
+    # Max 10 properties in client_payload; pack extras into config JSON
     payload = {
         "event_type": "deploy_app",
         "client_payload": {
             "app_name": app_name,
             "app_version": app_version,
-            "publisher": publisher,
-            "language": app_language,
-            "install_cmd": install_cmd,
-            "installer_type": installer_type,
-            "detection_method": detection_method,
-            "detection_path": detection_path,
-            "detection_value": detection_value,
-            "customizations": customizations,
             "installer_filename": installer.filename,
             "installer_b64": installer_b64,
             "csv_filename": csv_file.filename,
-            "csv_b64": csv_b64
+            "csv_b64": csv_b64,
+            "config": json.dumps({
+                "publisher": publisher,
+                "language": app_language,
+                "install_cmd": install_cmd,
+                "installer_type": installer_type,
+                "detection_method": detection_method,
+                "detection_path": detection_path,
+                "detection_value": detection_value,
+                "customizations": customizations
+            })
         }
     }
 
@@ -160,6 +157,7 @@ async def deploy_app(
             return {"status": "success", "logs": pipeline_logs}
         else:
             log(f"GitHub API error: {response.status_code}", "ERROR")
+            log(response.text, "ERROR")
             return JSONResponse(status_code=400, content={"error": response.text, "logs": pipeline_logs})
     except Exception as e:
         log(f"Connection failed: {str(e)}", "ERROR")

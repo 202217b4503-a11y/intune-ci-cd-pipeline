@@ -37,17 +37,19 @@ jobs:
           ${{ toJson(github.event.client_payload) }}
           '@ | ConvertFrom-Json
 
+          $cfg = $payload.config | ConvertFrom-Json
+
           .\scripts\package.ps1 `
             -AppName $payload.app_name `
             -AppVersion $payload.app_version `
-            -Publisher $payload.publisher `
-            -InstallCmd $payload.install_cmd `
-            -InstallerType $payload.installer_type `
+            -Publisher $cfg.publisher `
+            -InstallCmd $cfg.install_cmd `
+            -InstallerType $cfg.installer_type `
             -InstallerName $payload.installer_filename `
-            -DetectionMethod $payload.detection_method `
-            -DetectionPath $payload.detection_path `
-            -DetectionValue $payload.detection_value `
-            -CustomizationsJson ($payload.customizations | ConvertTo-Json -Compress)
+            -DetectionMethod $cfg.detection_method `
+            -DetectionPath $cfg.detection_path `
+            -DetectionValue $cfg.detection_value `
+            -CustomizationsJson ($cfg.customizations | ConvertTo-Json -Compress)
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
